@@ -26,7 +26,43 @@ The proposal does not define staff authentication or authorization. An access-co
 | Retail staff | Maintain product and stock information, create orders, and review inventory, orders, and alerts. |
 | OMS order processor | Consume queued order events, validate and process orders, update inventory, and create alerts. |
 
-## 4. Functional requirements
+## 4. Requirements models
+
+These models make the actors, information, and workflows behind the requirements explicit. They are requirements-level models; detailed UML diagrams and design decisions can be refined in the architecture documentation.
+
+### 4.1 Use-case model
+
+| Actor | Use case | Related requirements |
+| --- | --- | --- |
+| Retail staff | Create, view, update, and remove products; set stock quantities and alert thresholds | FR-01, FR-02 |
+| Retail staff | Create an order and view its processing status | FR-03, FR-04, FR-10 |
+| Retail staff | Review inventory, recent orders, and low-stock alerts | FR-08, FR-09 |
+| OMS order processor | Validate and process queued orders; update inventory; report processing outcomes | FR-04, FR-05, FR-06, FR-10 |
+| OMS order processor | Generate a low-stock alert after a successful inventory update | FR-07 |
+
+### 4.2 Domain and data model
+
+| Entity | Required information | Relationship and constraints |
+| --- | --- | --- |
+| Product | Unique product identifier, name, stock quantity, low-stock threshold | Stock quantity and threshold are non-negative whole numbers. One product can appear in many order items and can have many stock alerts over time. |
+| Order | Unique order identifier, items, processing status, creation time | Contains one or more order items. Status distinguishes pending, processed, and failed processing. |
+| Order item | Product identifier, requested quantity | Belongs to one order and refers to one product. Quantity is a positive whole number. |
+| Stock alert | Alert identifier, product identifier, resulting stock quantity, creation time | Refers to the product and inventory update that caused the alert; generated when resulting stock is below the product threshold. |
+
+The proposed persistence stores products, orders, and stock alerts in MongoDB Atlas. This logical model does not prescribe the final MongoDB document layout.
+
+### 4.3 Order-processing workflow model
+
+1. Retail staff submits an order to the API.
+2. The API validates the order and records it as pending.
+3. The API publishes an order event to Azure Storage Queue and acknowledges the request without waiting for processing.
+4. The Azure Function consumes the event and checks that the order has not already been processed.
+5. If all products exist and sufficient stock is available, the processor decrements inventory, marks the order processed, and creates alerts for products now below their configured thresholds.
+6. If validation or stock checks fail, the order is marked failed and no product in that order is decremented.
+
+This workflow is the behavioral model for FR-03 through FR-07 and FR-10. Queue delivery may be repeated, so the processor must apply the inventory change at most once per order.
+
+## 5. Functional requirements
 
 Acceptance criteria are intended to be verifiable through API/UI checks or automated tests.
 
@@ -43,7 +79,7 @@ Acceptance criteria are intended to be verifiable through API/UI checks or autom
 | FR-09 | View dashboard | The dashboard summarizes current inventory status and recent orders, including relevant order-processing status and low-stock information. Values come from persisted application data rather than hard-coded examples. |
 | FR-10 | Report errors and processing outcomes | Validation and application errors are returned in a form the UI can present. Queue-processing failures are recorded against the order or in operational logs and are not reported as successful processing. |
 
-## 5. Non-functional requirements
+## 6. Non-functional requirements
 
 The numeric values below are initial project acceptance targets, not production guarantees. Measure them in a local or deployed test environment and revise them if implementation constraints or Azure student-tier limits make them infeasible.
 
@@ -59,7 +95,7 @@ The numeric values below are initial project acceptance targets, not production 
 | NFR-08 | Browser support | Primary workflows work in current stable versions of Chrome, Edge, and Firefox. |
 | NFR-09 | Observability | Logs identify order-processing outcomes and failures with an order identifier and error context, without logging credentials or unnecessary customer data. |
 
-## 6. Business rules and assumptions
+## 7. Business rules and assumptions
 
 1. A low-stock alert is generated when stock is **less than** the configured threshold, not when equal to it.
 2. An order is not considered processed until its queued event is handled successfully. Pending orders must not appear to have already changed stock.
@@ -69,7 +105,7 @@ The numeric values below are initial project acceptance targets, not production 
 6. Staff authentication and authorization must be decided before real-data deployment.
 7. Numeric performance targets are initial test goals; actual conditions and results should be recorded during project verification.
 
-## 7. Proposed technical context
+## 8. Proposed technical context
 
 The proposal describes the following implementation:
 
@@ -81,7 +117,7 @@ The proposal describes the following implementation:
 
 These are proposed design choices from the project proposal and may be refined during implementation.
 
-## 8. Traceability to proposal objectives
+## 9. Traceability to proposal objectives
 
 | Proposal objective | Requirements |
 | --- | --- |
@@ -93,7 +129,7 @@ These are proposed design choices from the project proposal and may be refined d
 | Deliver a responsive, tested web application | NFR-02, NFR-06, NFR-08 |
 | Protect configuration and support cloud deployment | NFR-05, NFR-07, NFR-09 |
 
-## 9. Open product decisions
+## 10. Open product decisions
 
 - What authentication/access-control mechanism, if any, will protect staff workflows before deployment with real data?
 - Should alerts be re-created every time a product remains below threshold, or only when it crosses from at/above threshold to below?
