@@ -1,4 +1,4 @@
-# OMS Project Backlog Reference
+# OMS Work Breakdown
 
 This document provides a quick-reference index of all GitHub Issues created for the Inventory And Order Management System project, grouped by sprint and linked to their corresponding GitHub issue pages.
 
