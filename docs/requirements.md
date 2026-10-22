@@ -89,6 +89,8 @@ The proposal describes the following implementation:
 
 These are proposed design choices from the project proposal and may be refined during implementation.
 
+The initial MongoDB collections, fields, relationships, indexes, and order-consistency strategy are documented in the [OMS data model](data-model.md). The [actors, use cases, and requirement-to-verification traceability](use-cases.md) provide the use-case diagram and map every requirement to planned design or verification evidence.
+
 ## 9. Traceability to proposal objectives
 
 | Proposal objective | Requirements |
