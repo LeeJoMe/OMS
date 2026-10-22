@@ -112,7 +112,7 @@ The initial MongoDB collections, fields, relationships, indexes, and order-consi
 | OMS order processor | Consume queued order events, validate stock, update inventory, persist order outcomes, and create low-stock alerts. |
 
 ## Use-case diagram
-[![Use Case Diagram](./docs/use%20case%20diagram.png)](./docs/use%20case%20diagram.png)
+[![Use Case Diagram](./use%20case%20diagram.png)](./use%20case%20diagram.png)
  
 *Figure 1. OMS system boundary, actors, and primary staff and order-processing use cases.*
 
