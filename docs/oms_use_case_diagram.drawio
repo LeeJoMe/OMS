@@ -1,0 +1,40 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="Use Case" id="oms-uc">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1250" pageHeight="850" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="sys" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;" vertex="1" parent="1"><mxGeometry x="200" y="30" width="760" height="740" as="geometry"/></mxCell>
+        <mxCell id="title" value="Inventory and Order Management System" style="text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontSize=16;" vertex="1" parent="1"><mxGeometry x="330" y="40" width="500" height="30" as="geometry"/></mxCell>
+        <mxCell id="lbl1" value="Staff workflows" style="text;html=1;align=left;fontSize=11;fontColor=#555555;" vertex="1" parent="1"><mxGeometry x="220" y="80" width="200" height="20" as="geometry"/></mxCell>
+        <mxCell id="lbl2" value="Asynchronous worker workflows" style="text;html=1;align=left;fontSize=11;fontColor=#555555;" vertex="1" parent="1"><mxGeometry x="220" y="510" width="250" height="20" as="geometry"/></mxCell>
+        <mxCell id="div" value="" style="endArrow=none;dashed=1;html=1;strokeColor=#999999;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="200" y="505" as="sourcePoint"/><mxPoint x="960" y="505" as="targetPoint"/></mxGeometry></mxCell>
+
+        <mxCell id="staff" value="Retail staff" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;" vertex="1" parent="1"><mxGeometry x="70" y="270" width="40" height="80" as="geometry"/></mxCell>
+        <mxCell id="worker" value="OMS order processor" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;" vertex="1" parent="1"><mxGeometry x="1030" y="615" width="40" height="80" as="geometry"/></mxCell>
+
+        <mxCell id="u1" value="Maintain products and stock" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="110" width="220" height="60" as="geometry"/></mxCell>
+        <mxCell id="u2" value="Create order" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="190" width="220" height="60" as="geometry"/></mxCell>
+        <mxCell id="u3" value="View orders and status" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="270" width="220" height="60" as="geometry"/></mxCell>
+        <mxCell id="u4" value="View dashboard" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="350" width="220" height="60" as="geometry"/></mxCell>
+        <mxCell id="u5" value="View low-stock alerts" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="430" width="220" height="60" as="geometry"/></mxCell>
+
+        <mxCell id="w0" value="Process queued order" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="700" y="615" width="220" height="60" as="geometry"/></mxCell>
+        <mxCell id="w1" value="Validate products and stock" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="550" width="220" height="60" as="geometry"/></mxCell>
+        <mxCell id="w2" value="Update inventory atomically" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="630" width="220" height="60" as="geometry"/></mxCell>
+        <mxCell id="w3" value="Record outcome and alerts" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="710" width="220" height="50" as="geometry"/></mxCell>
+
+        <mxCell id="a1" style="endArrow=none;html=1;" edge="1" parent="1" source="staff" target="u1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a2" style="endArrow=none;html=1;" edge="1" parent="1" source="staff" target="u2"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a3" style="endArrow=none;html=1;" edge="1" parent="1" source="staff" target="u3"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a4" style="endArrow=none;html=1;" edge="1" parent="1" source="staff" target="u4"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a5" style="endArrow=none;html=1;" edge="1" parent="1" source="staff" target="u5"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="a6" style="endArrow=none;html=1;" edge="1" parent="1" source="worker" target="w0"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="i1" value="&#171;include&#187;" style="endArrow=open;endFill=0;dashed=1;html=1;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="w0" target="w1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="i2" value="&#171;include&#187;" style="endArrow=open;endFill=0;dashed=1;html=1;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="w0" target="w2"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="i3" value="&#171;include&#187;" style="endArrow=open;endFill=0;dashed=1;html=1;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="w0" target="w3"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
