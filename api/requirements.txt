@@ -6,3 +6,4 @@ pymongo
 azure-storage-queue
 pytest
 httpx
+pytest-cov
