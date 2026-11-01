@@ -26,3 +26,7 @@ class ProductRepository:
     def _to_dict(doc):
         doc["id"] = str(doc.pop("_id"))   # ObjectId -> string for JSON
         return doc
+
+
+    def exists(self, product_id: ObjectId) -> bool:
+        return self.col.count_documents({"_id": product_id}, limit=1) > 0
