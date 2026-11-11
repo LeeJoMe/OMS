@@ -6,7 +6,7 @@ from pymongo import MongoClient
 from app.db import ensure_indexes
 
 TEST_MONGO_URI = os.getenv(
-    "TEST_MONGODB_URI", "mongodb://localhost:27017/?replicaSet=rs0&directConnection=true"
+    "TEST_MONGODB_URI", "mongodb://localhost:27018/?replicaSet=rs0&directConnection=true"
 )
 TEST_DB_NAME = "oms_test"   # never the real "oms" database
 
