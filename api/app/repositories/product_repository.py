@@ -52,6 +52,10 @@ class ProductRepository:
         cursor = self.col.find({"$expr": {"$lt": ["$stock_quantity", "$low_stock_threshold"]}})
         return [self._to_dict(d) for d in cursor]
 
+    def get_by_id(self, product_id: ObjectId) -> dict | None:
+        doc = self.col.find_one({"_id": product_id})
+        return self._to_dict(doc) if doc else None
+    
     @staticmethod
     def _to_dict(doc: dict) -> dict:
         doc["id"] = str(doc.pop("_id"))   # ObjectId becomes a string for JSON

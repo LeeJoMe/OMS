@@ -66,3 +66,21 @@ def test_get_invalid_order_id_returns_422(client):
 def test_list_orders_returns_created_orders(client, product_id, queued):
     client.post("/orders", json={"items": [{"product_id": product_id, "quantity": 1}]})
     assert len(client.get("/orders").json()) == 1
+
+def test_order_for_out_of_stock_product_is_rejected(client, mongo_db, make_product, queued):
+    pid = make_product(stock=0, threshold=1)
+    r = client.post("/orders", json={"items": [{"product_id": str(pid), "quantity": 1}]})
+    assert r.status_code == 422
+    assert "0 in stock" in r.json()["detail"]
+    assert queued == [] and mongo_db.orders.count_documents({}) == 0
+
+def test_order_larger_than_stock_is_rejected(client, mongo_db, make_product, queued):
+    pid = make_product(stock=2, threshold=1)
+    r = client.post("/orders", json={"items": [{"product_id": str(pid), "quantity": 3}]})
+    assert r.status_code == 422
+    assert queued == [] and mongo_db.orders.count_documents({}) == 0
+
+def test_order_equal_to_stock_is_accepted(client, make_product, queued):
+    pid = make_product(stock=2, threshold=1)
+    r = client.post("/orders", json={"items": [{"product_id": str(pid), "quantity": 2}]})
+    assert r.status_code == 202

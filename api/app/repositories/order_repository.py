@@ -44,6 +44,9 @@ class OrderRepository:
             limit=1,
         ) > 0
 
+    def delete(self, order_id: ObjectId) -> bool:
+        return self.col.delete_one({"_id": order_id}).deleted_count == 1
+    
     @staticmethod
     def _to_dict(doc: dict) -> dict:
         doc["id"] = str(doc.pop("_id"))

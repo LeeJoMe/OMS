@@ -22,6 +22,13 @@ cd C:\Users\leena\SE511\OMS\frontend
 npm run dev
 ```
 
+** Function App**
+```
+cd C:\Users\leena\SE511\OMS\function
+func start
+
+```
+
 **Browser:** go to `http://localhost:5173`
 
 Leave all three windows open while you use the UI.
