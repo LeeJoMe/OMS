@@ -1,17 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { apiDelete, apiGet, apiPost, apiPut } from "../api/client";
+import { type FormEvent } from "react";
 import {
   Button, Card, EmptyState, Field, Loading, Notice, PageHeader, inputClass,
 } from "../components/ui";
-import { ProductRow, type ProductDraft } from "../components/ProductRow";
-import {
-  filterProducts, stockStatus,
-  type Product, type StatusFilter,
-} from "../lib/inventory";
+import { ProductRow } from "../components/ProductRow";
+import { type StatusFilter } from "../lib/inventory";
+import { useProductsViewModel } from "../features/products/useProductsViewModel";
 
 export type { Product } from "../lib/inventory";
-
-const EMPTY_FORM = { name: "", stock_quantity: "0", low_stock_threshold: "0" };
 
 const FILTERS: StatusFilter[] = ["all", "ok", "low", "out"];
 
@@ -34,99 +29,13 @@ function chipClass(active: boolean) {
 }
 
 export default function ProductsPage() {
-  const [products, setProducts] = useState<Product[] | null>(null);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<StatusFilter>("all");
+  const vm = useProductsViewModel();
+  const { products, form, error, query, filter, counts, visibleProducts: visible,
+    editingId, saving, rowError, deletingId, deleteError } = vm;
 
-  // Editing state
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [rowError, setRowError] = useState<string | null>(null);
-
-  // Deleting state
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  const load = () =>
-    apiGet<Product[]>("/products")
-      .then(setProducts)
-      .catch((e: Error) => setError(e.message));
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  // Count of products in each status, shown on the filter chips.
-  const counts = useMemo(() => {
-    const c: Record<StatusFilter, number> = { all: 0, ok: 0, low: 0, out: 0 };
-    for (const p of products ?? []) {
-      c.all++;
-      c[stockStatus(p)]++;
-    }
-    return c;
-  }, [products]);
-
-  const visible = useMemo(
-    () => filterProducts(products ?? [], query, filter),
-    [products, query, filter],
-  );
-
-  async function handleCreate(e: FormEvent) {
+  function handleCreate(e: FormEvent) {
     e.preventDefault();
-    setError(null);
-    try {
-      await apiPost("/products", {
-        name: form.name,
-        stock_quantity: Number(form.stock_quantity),
-        low_stock_threshold: Number(form.low_stock_threshold),
-      });
-      setForm(EMPTY_FORM);
-      await load();
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }
-
-  function startEdit(id: string) {
-    setEditingId(id);
-    setRowError(null);
-  }
-
-  function cancelEdit() {
-    setEditingId(null);
-    setRowError(null);
-  }
-
-  async function handleSave(id: string, draft: ProductDraft) {
-    setSaving(true);
-    setRowError(null);
-    try {
-      await apiPut(`/products/${id}`, draft);
-      setEditingId(null);
-      await load();
-    } catch (err) {
-      // Keep the editor open so the user can fix the value.
-      setRowError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleDelete(id: string) {
-    setDeletingId(id);
-    setDeleteError(null);
-    try {
-      await apiDelete(`/products/${id}`);
-      if (editingId === id) setEditingId(null);
-      await load();
-    } catch (err) {
-      // 409 means an open order uses this product; the server's message explains why.
-      setDeleteError((err as Error).message);
-    } finally {
-      setDeletingId(null);
-    }
+    void vm.createProduct();
   }
 
   if (!products && error) return <Notice role="alert" tone="error">{error}</Notice>;
@@ -150,7 +59,7 @@ export default function ProductsPage() {
                 <input
                   className={inputClass}
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onChange={(e) => vm.updateForm("name", e.target.value)}
                   required
                 />
               </Field>
@@ -161,7 +70,7 @@ export default function ProductsPage() {
                   step={1}
                   className={inputClass}
                   value={form.stock_quantity}
-                  onChange={(e) => setForm({ ...form, stock_quantity: e.target.value })}
+                  onChange={(e) => vm.updateForm("stock_quantity", e.target.value)}
                 />
               </Field>
               <Field label="Low-stock threshold">
@@ -171,7 +80,7 @@ export default function ProductsPage() {
                   step={1}
                   className={inputClass}
                   value={form.low_stock_threshold}
-                  onChange={(e) => setForm({ ...form, low_stock_threshold: e.target.value })}
+                  onChange={(e) => vm.updateForm("low_stock_threshold", e.target.value)}
                 />
               </Field>
               <Button type="submit" className="w-full">Add product</Button>
@@ -201,7 +110,7 @@ export default function ProductsPage() {
                   placeholder="Search by name…"
                   className={searchInputClass}
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => vm.setQuery(e.target.value)}
                 />
               </div>
 
@@ -211,7 +120,7 @@ export default function ProductsPage() {
                     key={f}
                     type="button"
                     aria-pressed={filter === f}
-                    onClick={() => setFilter(f)}
+                    onClick={() => vm.setFilter(f)}
                     className={chipClass(filter === f)}
                   >
                     {FILTER_LABEL[f]}
@@ -249,10 +158,10 @@ export default function ProductsPage() {
                     saving={saving}
                     deleting={deletingId === p.id}
                     error={editingId === p.id ? rowError : null}
-                    onEdit={() => startEdit(p.id)}
-                    onCancel={cancelEdit}
-                    onSave={(draft) => handleSave(p.id, draft)}
-                    onDelete={() => handleDelete(p.id)}
+                    onEdit={() => vm.startEdit(p.id)}
+                    onCancel={vm.cancelEdit}
+                    onSave={(draft) => vm.saveProduct(p.id, draft)}
+                    onDelete={() => vm.deleteProduct(p.id)}
                   />
                 ))}
               </ul>
