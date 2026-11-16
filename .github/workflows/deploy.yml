@@ -1,0 +1,124 @@
+name: Deploy app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-app
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: API unit tests
+        working-directory: api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          python -m pytest tests/unit
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend tests and build check
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+  deploy-api:
+    name: Deploy API and React app
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build React app for same-origin hosting
+        working-directory: frontend
+        env:
+          # Empty means the browser calls the API on the same address, e.g. /products.
+          VITE_API_URL: ""
+        run: |
+          npm ci
+          npm run build
+
+      - name: Guard against a local API address in the bundle
+        run: |
+          if grep -rq "localhost:8001" frontend/dist; then
+            echo "The React bundle contains a localhost API address"
+            exit 1
+          fi
+
+      - name: Package API with the React build
+        run: |
+          rm -rf dist && mkdir -p dist/api/static
+          rsync -a \
+            --exclude '.venv' --exclude 'tests' --exclude '__pycache__' \
+            --exclude '.pytest_cache' --exclude '.coverage' --exclude '.env' \
+            api/ dist/api/
+          cp -r frontend/dist/. dist/api/static/
+          (cd dist/api && zip -qr ../api.zip .)
+
+      - name: Deploy to App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.API_APP_NAME }}
+          package: dist/api.zip
+          publish-profile: ${{ secrets.AZURE_API_PUBLISH_PROFILE }}
+
+      - name: API health check
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 15 \
+            "${{ vars.API_URL }}/health"
+
+      - name: Web app check
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 15 \
+            "${{ vars.API_URL }}/" | grep -q 'id="root"'
+
+  deploy-function:
+    name: Deploy Function
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package Function
+        run: |
+          rm -rf dist && mkdir -p dist/function
+          rsync -a \
+            --exclude '.venv' --exclude 'tests' --exclude '__pycache__' \
+            --exclude '.pytest_cache' --exclude 'local.settings.json' \
+            function/ dist/function/
+
+      - name: Deploy to Function App
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ vars.FUNCTION_APP_NAME }}
+          package: dist/function
+          publish-profile: ${{ secrets.AZURE_FUNCTION_PUBLISH_PROFILE }}
+          scm-do-build-during-deployment: true
+          enable-oryx-build: true
