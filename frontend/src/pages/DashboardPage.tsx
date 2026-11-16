@@ -1,33 +1,14 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { type FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
-import { apiGet, apiPut } from "../api/client";
-import type { Product } from "./ProductsPage";
 import {
   Badge, Button, Card, EmptyState, Loading, Notice, PageHeader, StatusBadge, inputClass,
   type BadgeTone,
 } from "../components/ui";
-
-type AlertRecord = {
-  id: string;
-  product_id: string;
-  product_name: string;
-  resulting_stock: number;
-  threshold: number;
-  created_at: string;
-};
-
-type Dashboard = {
-  product_count: number;
-  low_stock: Product[];
-  orders_by_status: Record<string, number>;
-  recent_orders: { id: string; status: string }[];
-  recent_alerts: AlertRecord[];
-};
-
-type AlertStatus = { label: string; tone: BadgeTone };
+import type { Product } from "../lib/inventory";
+import type { DashboardAlert } from "../features/dashboard/types";
+import { useDashboardViewModel } from "../features/dashboard/useDashboardViewModel";
 
 const WHOLE_NUMBER = /^\d+$/;
-const DELETED_PRODUCT = "(deleted product)";
 
 const QUICK_LINK =
   "inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700";
@@ -36,15 +17,6 @@ const BANNER_LINK =
   "rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm transition hover:bg-amber-500";
 
 const searchInputClass = inputClass.replace("px-3", "pl-9 pr-3");
-
-function plural(count: number, word: string) {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
-function matchesQuery(name: string, query: string) {
-  const q = query.trim().toLowerCase();
-  return q === "" || name.toLowerCase().includes(q);
-}
 
 type IconName = "products" | "alert" | "orders" | "bell";
 
@@ -150,10 +122,10 @@ function SearchBox({
 }
 
 function RestockRow({
-  product, onSaved,
+  product, onSave,
 }: {
   product: Product;
-  onSaved: (name: string) => void;
+  onSave: (stockQuantity: number) => Promise<void>;
 }) {
   const [value, setValue] = useState(String(product.stock_quantity));
   const [saving, setSaving] = useState(false);
@@ -168,13 +140,7 @@ function RestockRow({
     setSaving(true);
     setError(null);
     try {
-      // The API replaces the whole product, so send the name and threshold unchanged.
-      await apiPut(`/products/${product.id}`, {
-        name: product.name,
-        stock_quantity: Number(value),
-        low_stock_threshold: product.low_stock_threshold,
-      });
-      onSaved(product.name);
+      await onSave(Number(value));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -224,7 +190,12 @@ function RestockRow({
   );
 }
 
-function AlertRow({ alert, status }: { alert: AlertRecord; status: AlertStatus }) {
+function AlertRow({
+  alert, status,
+}: {
+  alert: DashboardAlert;
+  status: { label: string; tone: BadgeTone };
+}) {
   return (
     <li className="flex items-center justify-between gap-3 py-3">
       <div className="min-w-0">
@@ -250,66 +221,14 @@ function AlertRow({ alert, status }: { alert: AlertRecord; status: AlertStatus }
 }
 
 export default function DashboardPage() {
-  const [data, setData] = useState<Dashboard | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [lowQuery, setLowQuery] = useState("");
-  const [alertQuery, setAlertQuery] = useState("");
-
-  const load = () =>
-    apiGet<Dashboard>("/dashboard")
-      .then(setData)
-      .catch((e: Error) => setError(e.message));
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  // Products still below threshold, used to label each alert in history.
-  const stillLowIds = useMemo(
-    () => new Set((data?.low_stock ?? []).map((p) => p.id)),
-    [data],
-  );
-
-  const lowVisible = useMemo(
-    () =>
-      (data?.low_stock ?? [])
-        .filter((p) => matchesQuery(p.name, lowQuery))
-        .sort((a, b) => a.stock_quantity - b.stock_quantity),
-    [data, lowQuery],
-  );
-
-  const alertsVisible = useMemo(
-    () => (data?.recent_alerts ?? []).filter((a) => matchesQuery(a.product_name, alertQuery)),
-    [data, alertQuery],
-  );
+  const vm = useDashboardViewModel();
+  const {
+    data, error, notice, lowQuery, alertQuery, lowVisible, alertsVisible, lowCount,
+    failedCount, totalOrders, statusEntries, attention,
+  } = vm;
 
   if (error) return <Notice role="alert" tone="error">{error}</Notice>;
   if (!data) return <Loading>Loading dashboard…</Loading>;
-
-  const lowCount = data.low_stock.length;
-  const failedCount = data.orders_by_status.failed ?? 0;
-  const totalOrders = Object.values(data.orders_by_status).reduce((sum, n) => sum + n, 0);
-  const statusEntries = Object.entries(data.orders_by_status);
-
-  const attention = [
-    lowCount > 0 ? `${plural(lowCount, "product")} to restock` : null,
-    failedCount > 0 ? plural(failedCount, "failed order") : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  function alertStatus(a: AlertRecord): AlertStatus {
-    if (a.product_name === DELETED_PRODUCT) return { label: "Deleted product", tone: "slate" };
-    return stillLowIds.has(a.product_id)
-      ? { label: "Still low", tone: "red" }
-      : { label: "Restocked", tone: "emerald" };
-  }
-
-  function handleRestocked(name: string) {
-    setNotice(`${name} stock updated.`);
-    load();
-  }
 
   return (
     <>
@@ -379,7 +298,7 @@ export default function DashboardPage() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card title="Low stock">
-          <SearchBox label="Search low stock" value={lowQuery} onChange={setLowQuery} />
+          <SearchBox label="Search low stock" value={lowQuery} onChange={vm.setLowQuery} />
           {lowCount === 0 ? (
             <EmptyState>All products are above their thresholds.</EmptyState>
           ) : lowVisible.length === 0 ? (
@@ -390,7 +309,7 @@ export default function DashboardPage() {
                 <RestockRow
                   key={`${p.id}-${p.stock_quantity}`}
                   product={p}
-                  onSaved={handleRestocked}
+                  onSave={(stockQuantity) => vm.restockProduct(p, stockQuantity)}
                 />
               ))}
             </ul>
@@ -423,7 +342,7 @@ export default function DashboardPage() {
 
       <div className="mt-6">
         <Card title="Recent alerts">
-          <SearchBox label="Search alerts" value={alertQuery} onChange={setAlertQuery} />
+          <SearchBox label="Search alerts" value={alertQuery} onChange={vm.setAlertQuery} />
           {data.recent_alerts.length === 0 ? (
             <EmptyState>No alerts recorded yet.</EmptyState>
           ) : alertsVisible.length === 0 ? (
@@ -431,7 +350,7 @@ export default function DashboardPage() {
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {alertsVisible.map((a) => (
-                <AlertRow key={a.id} alert={a} status={alertStatus(a)} />
+                <AlertRow key={a.id} alert={a} status={vm.alertStatus(a)} />
               ))}
             </ul>
           )}

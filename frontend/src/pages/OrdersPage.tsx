@@ -1,21 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { apiDelete, apiGet, apiPost } from "../api/client";
-import type { Product } from "./ProductsPage";
+import { type FormEvent } from "react";
 import {
   Button, Card, EmptyState, Field, Loading, Notice, PageHeader, StatusBadge, inputClass,
 } from "../components/ui";
 import { stockStatus } from "../lib/inventory";
-
-type OrderStatus = "pending" | "processing" | "processed" | "failed";
-
-type Order = {
-  id: string;
-  status: OrderStatus;
-  created_at: string;
-  failure?: { code: string; message: string } | null;
-};
-
-type Feedback = { tone: "success" | "error"; text: string };
+import { useOrdersViewModel } from "../features/orders/useOrdersViewModel";
+import type { Order, OrderStatus } from "../features/orders/types";
 
 // Only finished orders can be deleted. Open orders are still in the queue.
 const DELETABLE: OrderStatus[] = ["processed", "failed"];
@@ -87,65 +76,15 @@ function OrderRow({
 }
 
 export default function OrdersPage() {
-  const [orders, setOrders] = useState<Order[] | null>(null);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [productId, setProductId] = useState("");
-  const [quantity, setQuantity] = useState("1");
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const vm = useOrdersViewModel();
+  const {
+    orders, products, productId, quantity, feedback, confirmingId, deletingId, deleteError,
+    selectedOutOfStock, anyOrderable,
+  } = vm;
 
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  // Only products with stock can be ordered. Out-of-stock items stay visible but disabled.
-  const selectedProduct = products.find((p) => p.id === productId);
-  const selectedOutOfStock = selectedProduct ? stockStatus(selectedProduct) === "out" : false;
-
-  async function load() {
-    const [o, p] = await Promise.all([apiGet<Order[]>("/orders"), apiGet<Product[]>("/products")]);
-    setOrders(o);
-    setProducts(p);
-    // Pick the first orderable product, not an out-of-stock one.
-    const firstOrderable = p.find((item) => stockStatus(item) !== "out");
-    setProductId((current) => {
-      const stillOrderable = p.some((item) => item.id === current && stockStatus(item) !== "out");
-      return stillOrderable ? current : firstOrderable?.id ?? "";
-    });
-  }
-
-  useEffect(() => {
-    load().catch((e: Error) => setFeedback({ tone: "error", text: e.message }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  async function handleSubmit(e: FormEvent) {
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setFeedback(null);
-    try {
-      const res = await apiPost<{ order_id: string; status: string }>("/orders", {
-        items: [{ product_id: productId, quantity: Number(quantity) }],
-      });
-      // FR-04: the API accepts the order; processing happens later.
-      setFeedback({ tone: "success", text: `Order ${res.order_id} was accepted and is ${res.status}.` });
-      await load();
-    } catch (err) {
-      setFeedback({ tone: "error", text: (err as Error).message });
-    }
-  }
-
-  async function handleDelete(id: string) {
-    setDeletingId(id);
-    setDeleteError(null);
-    try {
-      await apiDelete(`/orders/${id}`);
-      setConfirmingId(null);
-      await load();
-    } catch (err) {
-      // Keep the confirmation open so the user sees why the delete was refused.
-      setDeleteError((err as Error).message);
-    } finally {
-      setDeletingId(null);
-    }
+    void vm.placeOrder();
   }
 
   if (!orders) {
@@ -155,8 +94,6 @@ export default function OrdersPage() {
       <Loading>Loading orders…</Loading>
     );
   }
-
-  const anyOrderable = products.some((p) => stockStatus(p) !== "out");
 
   return (
     <>
@@ -174,7 +111,7 @@ export default function OrdersPage() {
                 <select
                   className={inputClass}
                   value={productId}
-                  onChange={(e) => setProductId(e.target.value)}
+                  onChange={(e) => vm.setProductId(e.target.value)}
                   disabled={products.length === 0}
                 >
                   {products.map((p) => {
@@ -204,7 +141,7 @@ export default function OrdersPage() {
                   step={1}
                   className={inputClass}
                   value={quantity}
-                  onChange={(e) => setQuantity(e.target.value)}
+                  onChange={(e) => vm.setQuantity(e.target.value)}
                 />
               </Field>
               <Button
@@ -223,9 +160,7 @@ export default function OrdersPage() {
             <div className="mb-2 flex justify-end">
               <Button
                 variant="secondary"
-                onClick={() =>
-                  load().catch((e: Error) => setFeedback({ tone: "error", text: e.message }))
-                }
+                onClick={() => void vm.refreshOrders()}
               >
                 Refresh statuses
               </Button>
@@ -247,15 +182,9 @@ export default function OrdersPage() {
                     order={o}
                     confirming={confirmingId === o.id}
                     deleting={deletingId === o.id}
-                    onAskDelete={() => {
-                      setConfirmingId(o.id);
-                      setDeleteError(null);
-                    }}
-                    onCancelDelete={() => {
-                      setConfirmingId(null);
-                      setDeleteError(null);
-                    }}
-                    onConfirmDelete={() => handleDelete(o.id)}
+                    onAskDelete={() => vm.askDelete(o.id)}
+                    onCancelDelete={vm.cancelDelete}
+                    onConfirmDelete={() => void vm.deleteOrder(o.id)}
                   />
                 ))}
               </ul>
