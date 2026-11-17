@@ -32,3 +32,29 @@ func start
 **Browser:** go to `http://localhost:5173`
 
 Leave all three windows open while you use the UI.
+
+** To check logs **
+
+```
+
+az webapp log tail --name app-oms-api-leena --resource-group rg-oms-dev
+
+```
+
+** Genereta publish profile  **
+
+```
+az webapp deployment list-publishing-profiles --name app-oms-api-leena --resource-group rg-oms-dev --xml
+
+az functionapp deployment list-publishing-profiles --name func-oms-processor-leena --resource-group rg-oms-dev --xml
+
+```
+
+** How to get the list of IP addresses to whitelist for Atlas access from Azure**
+
+```
+az webapp show --name app-oms-api-leena --resource-group rg-oms-dev --query "possibleOutboundIpAddresses" -o tsv
+
+az functionapp show --name func-oms-processor-leena --resource-group rg-oms-dev --query "possibleOutboundIpAddresses" -o tsv
+
+```
