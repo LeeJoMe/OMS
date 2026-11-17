@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+gunicorn
+pydantic-settings
+pymongo
+azure-storage-queue
+pytest
+httpx
+pytest-cov
+azure-functions
