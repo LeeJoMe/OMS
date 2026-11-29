@@ -16,6 +16,8 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    env:
+      TEST_MONGODB_URI: "mongodb://localhost:27017/?replicaSet=rs0&directConnection=true"
     steps:
       # Fetch the repository contents so the following test steps can access the source.
       - uses: actions/checkout@v4
@@ -25,6 +27,26 @@ jobs:
         with:
           python-version: "3.11"
 
+      # Start a disposable replica set because database-backed API tests use transactions.
+      - name: Start MongoDB replica set
+        run: |
+          docker run --detach --name oms-test-mongo -p 27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+          for attempt in {1..30}; do
+            if docker exec oms-test-mongo mongosh --quiet --eval 'db.adminCommand("ping").ok' >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec oms-test-mongo mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
+          for attempt in {1..30}; do
+            if [ "$(docker exec oms-test-mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' 2>/dev/null)" = "true" ]; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "MongoDB replica set did not become ready" >&2
+          exit 1
+
       # Install API development dependencies and run the API unit test suite.
       - name: API unit tests
         working-directory: api
@@ -32,6 +54,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
           python -m pytest tests/unit
+
+      # Exercise acceptance criteria and the API-to-order-processor workflow against MongoDB.
+      - name: API acceptance and system tests
+        working-directory: api
+        run: python -m pytest tests/acceptance tests/system
 
       # Select Node.js and cache npm packages to speed up frontend setup.
       - uses: actions/setup-node@v4
