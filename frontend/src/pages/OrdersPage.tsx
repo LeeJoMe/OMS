@@ -1,10 +1,12 @@
-import { type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   Button, Card, EmptyState, Field, Loading, Notice, PageHeader, StatusBadge, inputClass,
 } from "../components/ui";
 import { stockStatus } from "../lib/inventory";
 import { useOrdersViewModel } from "../features/orders/useOrdersViewModel";
 import type { Order, OrderStatus } from "../features/orders/types";
+
+const PAGE_SIZE = 25;
 
 // Only finished orders can be deleted. Open orders are still in the queue.
 const DELETABLE: OrderStatus[] = ["processed", "failed"];
@@ -77,6 +79,7 @@ function OrderRow({
 
 export default function OrdersPage() {
   const vm = useOrdersViewModel();
+  const [page, setPage] = useState(1);
   const {
     orders, products, productId, quantity, feedback, confirmingId, deletingId, deleteError,
     selectedOutOfStock, anyOrderable,
@@ -160,9 +163,10 @@ export default function OrdersPage() {
             <div className="mb-2 flex justify-end">
               <Button
                 variant="secondary"
+                disabled={vm.refreshing}
                 onClick={() => void vm.refreshOrders()}
               >
-                Refresh statuses
+                {vm.refreshing ? "Refreshing..." : "Refresh statuses"}
               </Button>
             </div>
 
@@ -175,19 +179,52 @@ export default function OrdersPage() {
             {orders.length === 0 ? (
               <EmptyState>No orders yet.</EmptyState>
             ) : (
-              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                {orders.map((o) => (
-                  <OrderRow
-                    key={o.id}
-                    order={o}
-                    confirming={confirmingId === o.id}
-                    deleting={deletingId === o.id}
-                    onAskDelete={() => vm.askDelete(o.id)}
-                    onCancelDelete={vm.cancelDelete}
-                    onConfirmDelete={() => void vm.deleteOrder(o.id)}
-                  />
-                ))}
-              </ul>
+              <>
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {orders
+                    .slice(
+                      (Math.min(page, Math.max(1, Math.ceil(orders.length / PAGE_SIZE))) - 1) * PAGE_SIZE,
+                      Math.min(page, Math.max(1, Math.ceil(orders.length / PAGE_SIZE))) * PAGE_SIZE,
+                    )
+                    .map((o) => (
+                      <OrderRow
+                        key={o.id}
+                        order={o}
+                        confirming={confirmingId === o.id}
+                        deleting={deletingId === o.id}
+                        onAskDelete={() => vm.askDelete(o.id)}
+                        onCancelDelete={vm.cancelDelete}
+                        onConfirmDelete={() => void vm.deleteOrder(o.id)}
+                      />
+                    ))}
+                </ul>
+                {orders.length > PAGE_SIZE && (
+                  <div className="mt-4 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+                    <span>
+                      Page {Math.min(page, Math.ceil(orders.length / PAGE_SIZE))} of{" "}
+                      {Math.ceil(orders.length / PAGE_SIZE)} ({orders.length} orders)
+                    </span>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={page <= 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={page >= Math.ceil(orders.length / PAGE_SIZE)}
+                        onClick={() => setPage((p) => Math.min(Math.ceil(orders.length / PAGE_SIZE), p + 1))}
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </Card>
         </div>
