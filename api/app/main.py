@@ -32,10 +32,10 @@ index_file = static_dir / "index.html"
 
 @app.middleware("http")
 async def spa_html_fallback(request: Request, call_next):
-    # Browser page refreshes send Accept: text/html; serve the SPA instead of JSON API routes.
+    # Only intercept browser document navigations/refreshes, never fetch()/API calls.
     if (
         request.method == "GET"
-        and "text/html" in request.headers.get("accept", "")
+        and request.headers.get("sec-fetch-dest") == "document"
         and request.url.path not in ("/health", "/docs", "/redoc", "/openapi.json")
         and index_file.is_file()
     ):
