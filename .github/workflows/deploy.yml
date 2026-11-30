@@ -55,10 +55,22 @@ jobs:
           pip install -r requirements-dev.txt
           python -m pytest tests/unit
 
+      # Run database-backed API tests against the disposable replica set above.
+      - name: API integration tests
+        working-directory: api
+        run: python -m pytest tests/integration
+
       # Exercise acceptance criteria and the API-to-order-processor workflow against MongoDB.
       - name: API acceptance and system tests
         working-directory: api
         run: python -m pytest tests/acceptance tests/system
+
+      # Run Function tests against the same MongoDB; queue transport is mocked or invoked in-process.
+      - name: Function unit and integration tests
+        working-directory: function
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest tests/unit tests/integration
 
       # Select Node.js and cache npm packages to speed up frontend setup.
       - uses: actions/setup-node@v4
