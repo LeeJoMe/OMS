@@ -20,7 +20,7 @@ def test_read_p95_under_two_seconds(client, mongo_db):  # NFR-01
 
     times = []
     for _ in range(50):
-        for path in ("/products", "/dashboard"):
+        for path in ("/api/products", "/api/dashboard"):
             start = time.perf_counter()
             r = client.get(path)
             times.append(time.perf_counter() - start)

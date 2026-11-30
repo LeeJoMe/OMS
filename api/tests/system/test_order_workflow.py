@@ -15,7 +15,7 @@ pytestmark = pytest.mark.system
 
 
 def test_create_order_is_processed_and_reported_in_dashboard(client, mongo_db, queued, monkeypatch):
-    created_product = client.post("/products", json={
+    created_product = client.post("/api/products", json={
         "name": "System Test Mug",
         "stock_quantity": 3,
         "low_stock_threshold": 2,
@@ -23,7 +23,7 @@ def test_create_order_is_processed_and_reported_in_dashboard(client, mongo_db, q
     assert created_product.status_code == 201
     product = created_product.json()
 
-    created_order = client.post("/orders", json={
+    created_order = client.post("/api/orders", json={
         "items": [{"product_id": product["id"], "quantity": 2}],
     })
     assert created_order.status_code == 202
@@ -34,22 +34,22 @@ def test_create_order_is_processed_and_reported_in_dashboard(client, mongo_db, q
     monkeypatch.setattr(order_processor, "_get_db", lambda: mongo_db)
     order_processor.process_order_event(order["order_id"])
 
-    processed_order = client.get(f"/orders/{order['order_id']}").json()
+    processed_order = client.get(f"/api/orders/{order['order_id']}").json()
     assert processed_order["status"] == "processed"
 
-    products = client.get("/products").json()
+    products = client.get("/api/products").json()
     assert any(
         item["id"] == product["id"] and item["stock_quantity"] == 1
         for item in products
     )
 
-    alerts = client.get("/alerts").json()
+    alerts = client.get("/api/alerts").json()
     assert len(alerts) == 1
     assert alerts[0]["product_name"] == "System Test Mug"
     assert alerts[0]["resulting_stock"] == 1
     assert alerts[0]["threshold"] == 2
 
-    dashboard = client.get("/dashboard").json()
+    dashboard = client.get("/api/dashboard").json()
     assert dashboard["product_count"] == 1
     assert dashboard["orders_by_status"]["processed"] == 1
     assert dashboard["low_stock"][0]["id"] == product["id"]
