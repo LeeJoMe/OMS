@@ -12,6 +12,7 @@ export function useOrdersViewModel() {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadData = useCallback(() => Promise.all([
       apiGet<Order[]>("/orders"),
@@ -79,10 +80,13 @@ export function useOrdersViewModel() {
   }
 
   async function refreshOrders() {
+    setRefreshing(true);
     try {
       await load();
     } catch (err) {
       setFeedback({ tone: "error", text: (err as Error).message });
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -124,6 +128,7 @@ export function useOrdersViewModel() {
     setProductId,
     setQuantity,
     placeOrder,
+    refreshing,
     refreshOrders,
     askDelete,
     cancelDelete,

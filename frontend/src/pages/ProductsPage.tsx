@@ -1,4 +1,4 @@
-import { type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   Button, Card, EmptyState, Field, Loading, Notice, PageHeader, inputClass,
 } from "../components/ui";
@@ -7,6 +7,8 @@ import { type StatusFilter } from "../lib/inventory";
 import { useProductsViewModel } from "../features/products/useProductsViewModel";
 
 export type { Product } from "../lib/inventory";
+
+const PAGE_SIZE = 25;
 
 const FILTERS: StatusFilter[] = ["all", "ok", "low", "out"];
 
@@ -30,6 +32,7 @@ function chipClass(active: boolean) {
 
 export default function ProductsPage() {
   const vm = useProductsViewModel();
+  const [page, setPage] = useState(1);
   const { products, form, error, query, filter, counts, visibleProducts: visible,
     editingId, saving, rowError, deletingId, deleteError } = vm;
 
@@ -149,22 +152,55 @@ export default function ProductsPage() {
                   : "No products in this category."}
               </EmptyState>
             ) : (
-              <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-                {visible.map((p) => (
-                  <ProductRow
-                    key={p.id}
-                    product={p}
-                    editing={editingId === p.id}
-                    saving={saving}
-                    deleting={deletingId === p.id}
-                    error={editingId === p.id ? rowError : null}
-                    onEdit={() => vm.startEdit(p.id)}
-                    onCancel={vm.cancelEdit}
-                    onSave={(draft) => vm.saveProduct(p.id, draft)}
-                    onDelete={() => vm.deleteProduct(p.id)}
-                  />
-                ))}
-              </ul>
+              <>
+                <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                  {visible
+                    .slice(
+                      (Math.min(page, Math.max(1, Math.ceil(visible.length / PAGE_SIZE))) - 1) * PAGE_SIZE,
+                      Math.min(page, Math.max(1, Math.ceil(visible.length / PAGE_SIZE))) * PAGE_SIZE,
+                    )
+                    .map((p) => (
+                      <ProductRow
+                        key={p.id}
+                        product={p}
+                        editing={editingId === p.id}
+                        saving={saving}
+                        deleting={deletingId === p.id}
+                        error={editingId === p.id ? rowError : null}
+                        onEdit={() => vm.startEdit(p.id)}
+                        onCancel={vm.cancelEdit}
+                        onSave={(draft) => vm.saveProduct(p.id, draft)}
+                        onDelete={() => vm.deleteProduct(p.id)}
+                      />
+                    ))}
+                </ul>
+                {visible.length > PAGE_SIZE && (
+                  <div className="mt-4 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+                    <span>
+                      Page {Math.min(page, Math.ceil(visible.length / PAGE_SIZE))} of{" "}
+                      {Math.ceil(visible.length / PAGE_SIZE)} ({visible.length} products)
+                    </span>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={page <= 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={page >= Math.ceil(visible.length / PAGE_SIZE)}
+                        onClick={() => setPage((p) => Math.min(Math.ceil(visible.length / PAGE_SIZE), p + 1))}
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </Card>
         </div>
