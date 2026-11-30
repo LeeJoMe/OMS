@@ -1,8 +1,7 @@
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
 
 from app.config import settings
 from app.routes import products, orders, alerts, dashboard
@@ -15,10 +14,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(products.router)
-app.include_router(orders.router)
-app.include_router(alerts.router)
-app.include_router(dashboard.router)
+app.include_router(products.router, prefix="/api")
+app.include_router(orders.router, prefix="/api")
+app.include_router(alerts.router, prefix="/api")
+app.include_router(dashboard.router, prefix="/api")
 
 
 @app.get("/health")
@@ -26,23 +25,6 @@ def health():
     return {"status": "ok"}
 
 
-static_dir = Path(__file__).resolve().parent.parent / "static"
-index_file = static_dir / "index.html"
-
-
-@app.middleware("http")
-async def spa_html_fallback(request: Request, call_next):
-    # Only intercept browser document navigations/refreshes, never fetch()/API calls.
-    if (
-        request.method == "GET"
-        and request.headers.get("sec-fetch-dest") == "document"
-        and request.url.path not in ("/health", "/docs", "/redoc", "/openapi.json")
-        and index_file.is_file()
-    ):
-        return FileResponse(index_file)
-    return await call_next(request)
-
-
 # The React build is copied to api/static during deployment. Local development has no
 # static folder, so nothing is mounted and the Vite dev server on port 5173 is used instead.
-mount_web(app, static_dir)
+mount_web(app, Path(__file__).resolve().parent.parent / "static")
