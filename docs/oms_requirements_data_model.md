@@ -1,7 +1,7 @@
 # OMS Requirements Specification
 
 **Project:** OMS — A Web-Based Inventory & Order Management System  
-**Status:** Initial requirements baseline based on the project proposal
+**Status:** Requirements and data model checked against the current implementation on 2026-12-01. Non-functional targets remain acceptance goals unless explicitly marked as verified.
 
 ## 1. Purpose
 Small retail businesses often use spreadsheets or manual processes to track inventory and customer orders. This can lead to stockouts, overstocking, and order-fulfillment errors. OMS is a responsive web application intended to help staff manage products and orders, monitor inventory, and identify low-stock products.
@@ -24,27 +24,25 @@ The proposal does not define staff authentication or authorization. An access-co
 | OMS order processor | Consume queued order events, validate and process orders, update inventory, and create alerts. |
 
 ## 4. Development approach
-OMS will use an Agile, iterative development model, organized into short, approximately two-week sprints and adapted for a solo developer. This model is appropriate because the application can be delivered in increments (requirements and data design, core product/order workflows, asynchronous processing, then integration and release), with feedback and test results informing the next sprint.
+The project plan uses an Agile, iterative development model organized into approximately two-week increments and adapted for a solo developer. The work is divided into requirements and data design, core product/order workflows, asynchronous processing, and integration/release. The repository includes pytest-based API and Function tests and Vitest-based frontend tests; UML use-case, class, and sequence diagrams document the system models rather than the project lifecycle.
 
-Each sprint has a goal and a selected set of backlog issues. Work is reviewed at the end of the sprint, and remaining scope may be adjusted based on actual progress. The proposal schedule provides the initial sequence of sprint deliverables; GitHub Project milestones and iterations track the planned work.
-
-Core order-validation and stock-calculation logic will be developed using test-driven development with pytest. UML use-case, class, and sequence diagrams are supporting design artifacts for the chosen development approach; they are not the project lifecycle model.
+Each planned increment has a goal and a selected set of backlog issues. The GitHub Project board and work-breakdown document track planned work; actual dates and hours should not be inferred where the board history does not record them.
 
 ## 5. Functional requirements
 Acceptance criteria are intended to be verifiable through API/UI checks or automated tests.
 
 | ID | Requirement | Acceptance criteria |
 |---|---|---|
-| FR-01 | Maintain products | Staff can create, view, update, and remove products. A product has a unique identifier, name, current stock quantity, and configurable low-stock threshold. Invalid or missing required fields are rejected with a useful error. |
+| FR-01 | Maintain products | Staff can create, view, update, and remove products. A product has a unique identifier, non-empty name, current stock quantity, and configurable low-stock threshold. Invalid or missing fields are rejected. Deletion returns HTTP 409 while a pending or processing order references the product; historical orders and alerts are retained. |
 | FR-02 | Validate inventory values | Stock quantity and low-stock threshold are non-negative whole numbers. Invalid values are rejected and do not change stored product data. |
-| FR-03 | Create orders | Staff can submit an order containing one or more product identifiers and positive whole-number quantities. The API validates and records the order, returning an order identifier and initial processing status. Invalid orders are not queued. |
-| FR-04 | Process orders asynchronously | A valid order is submitted to Azure Storage Queue and processed by a queue-triggered Azure Function. The API acknowledges order creation without waiting for queue processing. The order exposes pending, processed, and failed states. |
-| FR-05 | Update inventory for orders | Successful processing decreases each ordered product's stock by the requested quantity and records the result on the order. A missing product or insufficient stock fails the order without decrementing any product in that order. |
-| FR-06 | Handle repeated queue delivery safely | Processing the same order event more than once does not decrement stock more than once or create duplicate order effects. |
-| FR-07 | Generate low-stock alerts | After a successful stock update, OMS creates an alert for each affected product whose quantity is below its configured threshold. The alert identifies the product and resulting quantity. A product exactly at its threshold does not trigger this rule. |
-| FR-08 | View alerts | Staff can view persisted low-stock alerts in the application. Alert generation and display reflect successfully processed inventory changes. |
-| FR-09 | View dashboard | The dashboard summarizes current inventory status and recent orders, including relevant order-processing status and low-stock information. Values come from persisted application data rather than hard-coded examples. |
-| FR-10 | Report errors and processing outcomes | Validation and application errors are returned in a form the UI can present. Queue-processing failures are recorded against the order or in operational logs and are not reported as successful processing. |
+| FR-03 | Create orders | Staff can submit one or more product IDs with positive whole-number quantities. The API consolidates repeated product IDs, validates each product and current stock, persists a pending order, and returns HTTP 202 with an order ID and pending status. Invalid orders are not queued. |
+| FR-04 | Process orders asynchronously | After persisting a valid order, the API publishes a JSON message containing `order_id` and `event_id` to the `order-events` Azure Storage Queue. A queue-triggered Azure Function processes it independently. If publishing fails, the API marks the order failed and returns HTTP 503. |
+| FR-05 | Update inventory for orders | The processor revalidates every product and quantity, then decrements all ordered products and marks the order processed in one MongoDB transaction. A missing product or insufficient stock aborts the transaction so no product is partially decremented; the order is then marked failed. |
+| FR-06 | Handle repeated queue delivery safely | Repeated messages for the same order ID must not repeat stock changes. The Function atomically claims pending or expired-lease work, skips terminal orders, and raises for retry when another worker holds a fresh claim. Idempotency is based on order ID and lifecycle state; the current Function does not use `event_id` as its idempotency key. |
+| FR-07 | Generate low-stock alerts | Within successful order processing, OMS creates or upserts one alert per affected order/product pair only when resulting stock is strictly below the configured threshold. Stock equal to the threshold does not trigger an alert. Separate qualifying orders can each create an alert while a product remains low. |
+| FR-08 | View alerts | Staff can view persisted low-stock alerts. The API response resolves the current product name and returns `"(deleted product)"` if its product has since been deleted; the alert retains the order, product, resulting stock, threshold, and creation time. |
+| FR-09 | View dashboard | The dashboard returns product count, the current low-stock product list, order counts by status, the five most recent orders, and the five most recent alerts. Values come from persisted application data. |
+| FR-10 | Report errors and processing outcomes | Validation errors are returned to the caller. Queue-publish failure marks the order failed and returns HTTP 503; permanent processing failures store a failure code/message and log the order ID. Transient processing exceptions propagate for queue retry and lease-based recovery rather than being reported as success. |
 
 ## 6. Non-functional requirements
 The numeric values below are initial project acceptance targets, not production guarantees. Measure them in a local or deployed test environment and revise them if implementation constraints or Azure student-tier limits make them infeasible.
@@ -57,29 +55,30 @@ The numeric values below are initial project acceptance targets, not production 
 | NFR-04 | Reliability of asynchronous work | Queue processing is idempotent. Transient failures can be retried without corrupting order or inventory state; permanently failing messages are observable for investigation. |
 | NFR-05 | Security and configuration | Production secrets and database/queue credentials are provided through deployment configuration or secret storage, never committed or exposed in frontend bundles. Deployed traffic uses HTTPS. Real business or customer data is not used until an authentication/access-control approach is decided and configured. |
 | NFR-06 | Testability | Core order validation, stock calculations, threshold behavior, and duplicate-processing protection have automated pytest coverage. Tests do not require production credentials or mutate production data. |
-| NFR-07 | Maintainability | MongoDB access is behind a Repository abstraction, and queue-driven processing is independently testable. API, persistence, and asynchronous-processing responsibilities are kept separate. |
+| NFR-07 | Maintainability | API persistence queries are behind Repository classes; queue processing remains independently testable, with API, persistence, and worker responsibilities kept separate. |
 | NFR-08 | Browser support | Primary workflows work in current stable versions of Chrome, Edge, and Firefox. |
 | NFR-09 | Observability | Logs identify order-processing outcomes and failures with an order identifier and error context, without logging credentials or unnecessary customer data. |
 
 ## 7. Business rules and assumptions
-1. A low-stock alert is generated when stock is less than the configured threshold, not when equal to it.
+1. A low-stock alert is generated after successful stock processing when resulting stock is less than the configured threshold, not when equal to it. Product creation or editing alone does not generate an alert.
 2. An order is not considered processed until its queued event is handled successfully. Pending orders must not appear to have already changed stock.
 3. A missing product or insufficient stock fails the entire order without partially changing inventory.
-4. Duplicate queue delivery is expected; processing must be idempotent.
+4. Duplicate queue delivery is expected; processing must be idempotent by order ID and persisted order state. The queue's `event_id` is carried in the message but is not currently used by the Function to deduplicate.
 5. The initial release models one store and one stock quantity per product.
 6. Staff authentication and authorization must be decided before real-data deployment.
 7. Numeric performance targets are initial test goals; actual conditions and results should be recorded during project verification.
+8. Repeated product IDs in one order are consolidated before the order is stored and processed.
+9. Product deletion returns HTTP 409 while a pending or processing order references it. An order itself cannot be deleted while pending or processing. Deleting a product or terminal order does not cascade-delete historical orders or alerts.
 
-## 8. Proposed technical context
-The proposal describes the following implementation:
-*   Frontend: Responsive React application, planned for Azure Static Web Apps.
-*   Backend: Python REST API built with FastAPI, planned for Azure App Service.
-*   Database: MongoDB Atlas for products, orders, and stock alerts.
-*   Asynchronous processing: Azure Storage Queue receives an event for a new order. An Azure Function with a queue trigger processes it, updates inventory, and generates stock alerts.
-*   Design: UML use-case, class, and sequence diagrams describe the main workflows. The Repository pattern abstracts MongoDB access; Observer-style event handling supports decoupled stock-alert behavior.
+## 8. Implemented technical context
+The current implementation uses:
+*   **Frontend:** React and TypeScript, built into static files and served by the FastAPI application. The feature hooks provide an MVVM-style separation; the frontend calls the API and does not access MongoDB or Azure Storage directly.
+*   **API and hosting:** Python/FastAPI on Azure App Service. Product, order, alert, and dashboard routes use the `/api` prefix; other paths can fall back to the React `index.html` for client-side routing.
+*   **Persistence:** MongoDB Atlas stores `products`, `orders`, and `stock_alerts`. API repository classes encapsulate collection queries and response mapping.
+*   **Asynchronous processing:** The API publishes `{"order_id": "...", "event_id": "..."}` to the `order-events` Azure Storage Queue. A separate Azure Function App is triggered by the queue and processes the order against the same MongoDB database.
+*   **Consistency and alert handling:** The worker uses a MongoDB session transaction for stock updates, alert upserts, and successful order status. Alert evaluation is inline in the processor; a separate Observer abstraction from the original design was not implemented.
 
-These are proposed design choices from the project proposal and may be refined during implementation.
-The initial MongoDB collections, fields, relationships, indexes, and order-consistency strategy are documented in the OMS data model. The actors, use cases, and requirement-to-verification traceability provide the use-case diagram and map every requirement to planned design or verification evidence.
+The initial proposal considered hosting the frontend separately and using Observer-style alert handling. Those are design-history items, not the current deployment or implementation. The diagrams, collection definitions, indexes, and requirement-to-verification links below describe the current code and explicitly identify remaining targets.
 
 ## 9. Traceability to proposal objectives
 
@@ -93,16 +92,16 @@ The initial MongoDB collections, fields, relationships, indexes, and order-consi
 | Deliver a responsive, tested web application | NFR-02, NFR-06, NFR-08 |
 | Protect configuration and support cloud deployment | NFR-05, NFR-07, NFR-09 |
 
-## 10. Open product decisions
-*   What authentication/access-control mechanism, if any, will protect staff workflows before deployment with real data?
-*   Should alerts be re-created every time a product remains below threshold, or only when it crosses from at/above threshold to below?
-*   Are the initial performance dataset and concurrency targets appropriate for the expected demonstration environment?
+## 10. Open product and release decisions
+*   What authentication/access-control mechanism will protect staff workflows before real business data is used?
+*   Should order persistence and queue publication be strengthened with a transactional outbox to cover a crash between those separate operations?
+
 
 ***
 
 # OMS Actors, Use Cases, and Traceability
 **Project:** OMS — A Web-Based Inventory & Order Management System  
-**Status:** Initial use-case and verification baseline
+**Status:** Use-case and verification traceability checked against the current implementation on 2026-12-01.
 
 ## Actors
 
@@ -112,7 +111,7 @@ The initial MongoDB collections, fields, relationships, indexes, and order-consi
 | OMS order processor | Consume queued order events, validate stock, update inventory, persist order outcomes, and create low-stock alerts. |
 
 ## Use-case diagram
-[![Use Case Diagram](./use%20case%20diagram.png)](./use%20case%20diagram.png)
+[![Use Case Diagram](./Use%20Case%20Diagram.png)](./Use%20Case%20Diagram.png)
  
 *Figure 1. OMS system boundary, actors, and primary staff and order-processing use cases.*
 
@@ -122,39 +121,39 @@ The processor runs asynchronously after staff submits a valid order. If any requ
 
 | Use case | Primary actor | Outcome | Requirements |
 |---|---|---|---|
-| Maintain products and stock | Retail staff | Create, view, update, and remove products with validated inventory quantities and thresholds. | FR-01, FR-02 |
-| Create order | Retail staff | A valid order is persisted as pending and enqueued; invalid input is rejected and not queued. | FR-03, FR-04 |
-| View orders and status | Retail staff | Recent orders and their pending, processed, or failed outcomes are visible. | FR-04, FR-09, FR-10 |
-| View dashboard | Retail staff | Current inventory status, recent orders, and low-stock information are summarized from persisted data. | FR-09 |
-| View low-stock alerts | Retail staff | Persisted alerts identify affected products and resulting quantities. | FR-07, FR-08 |
-| Process queued order | OMS order processor | One order is claimed, all items are validated, stock is updated atomically, and a terminal outcome is persisted. | FR-04, FR-05, FR-06, FR-10 |
-| Generate low-stock alerts | OMS order processor | After successful stock updates, an alert is created for each affected product below threshold. | FR-07, FR-08 |
+| Maintain products and stock | Retail staff | Create, view, update, and remove products with validated inventory quantities and thresholds. Deletion is blocked while an open order references the product. | FR-01, FR-02 |
+| Create order | Retail staff | A valid order is persisted as pending, repeated product IDs are consolidated, and a queue event is published; invalid input is rejected and not queued. | FR-03, FR-04 |
+| View orders and status | Retail staff | Up to 50 recent orders and an individual order's pending, processing, processed, or failed outcome are available. Terminal orders can be deleted; open orders cannot. | FR-04, FR-09, FR-10 |
+| View dashboard | Retail staff | Persisted product count, the current low-stock list, order counts by status, five recent orders, and five recent alerts are summarized. | FR-09 |
+| View low-stock alerts | Retail staff | Persisted alerts identify the order, product, resulting quantity, threshold, and current product name (or a deleted-product fallback). | FR-07, FR-08 |
+| Process queued order | OMS order processor | The Function claims by order ID, validates every item, updates stock transactionally, and persists a terminal outcome. | FR-04, FR-05, FR-06, FR-10 |
+| Generate low-stock alerts | OMS order processor | After successful stock updates, an alert is upserted for each affected order/product pair below threshold. | FR-07, FR-08 |
 
 ## Requirement-to-design and verification traceability
 
-| Requirement | Planned design artifact or verification evidence |
+| Requirement | Current design, implementation, and verification evidence |
 |---|---|
-| FR-01 Maintain products | Product CRUD API and UI; product API tests cover create/read/update/delete and required-field errors. |
-| FR-02 Validate inventory values | Product schema/service validation tests cover non-negative whole numbers and prove rejected changes do not mutate stored data. |
-| FR-03 Create orders | Order API/schema tests cover non-empty items, positive integer quantities, returned order ID/status, and invalid orders not being queued. |
-| FR-04 Process orders asynchronously | Order-creation/queue sequence diagram and integration test prove API acknowledgement precedes worker completion and expose lifecycle status. |
-| FR-05 Update inventory for orders | Order-processing sequence diagram and transaction tests prove full stock decrement or no partial decrement on missing/insufficient stock. |
-| FR-06 Handle repeated queue delivery safely | Queue-worker idempotency tests deliver the same event more than once and assert one stock decrement and one terminal outcome. |
-| FR-07 Generate low-stock alerts | Threshold boundary tests assert below-threshold creates an alert and exact-threshold does not. |
-| FR-08 View alerts | Alert API/UI integration test verifies generated persisted alerts display product and resulting quantity. |
-| FR-09 View dashboard | Dashboard integration test verifies inventory, recent orders, statuses, and low-stock summaries are sourced from persisted records. |
-| FR-10 Report errors and processing outcomes | API validation/error contract tests and queue-failure tests verify useful errors and non-success outcomes. |
-| NFR-01 Responsiveness | API load-test report records p95 product/dashboard reads and order-creation latency for the specified seeded dataset and concurrency. |
-| NFR-02 Responsive usability | Browser viewport checks at 360 px and 1280 px verify primary workflows, labels, and validation/loading/error states. |
-| NFR-03 Data integrity | Automated tests verify rejected requests do not mutate data and order processing is all-or-nothing and applied once. |
-| NFR-04 Reliability of asynchronous work | Queue retry/recovery tests verify idempotency, transient-failure recovery, and observability of permanently failing messages. |
-| NFR-05 Security and configuration | Deployment/configuration review verifies secrets are externalized, HTTPS is used, and access control is decided before real-data use. |
-| NFR-06 Testability | CI pytest suite exercises validation, stock calculations, threshold behavior, and duplicate-message protection without production credentials. |
-| NFR-07 Maintainability | Architecture review verifies repository abstraction and separation of API, persistence, and independently testable queue processing. |
-| NFR-08 Browser support | Manual or automated smoke checks cover current stable Chrome, Edge, and Firefox. |
-| NFR-09 Observability | Log review verifies order identifiers and failure context are present and credentials/unnecessary customer data are absent. |
+| FR-01 Maintain products | Product CRUD routes, ProductRepository, ProductIn, and open-order deletion check; API tests cover CRUD, validation, and deletion conflicts. |
+| FR-02 Validate inventory values | Pydantic fields require non-empty names and non-negative integer stock/threshold values; API tests cover invalid values and unchanged data. |
+| FR-03 Create orders | OrderIn requires at least one item and positive integer quantities; repeated product IDs are consolidated; tests cover invalid input and queue side effects. |
+| FR-04 Process orders asynchronously | Order route persists pending before publishing; the Function queue trigger consumes `order-events`. Tests cover API response/publish behavior and processor behavior, but do not exercise live Azure Queue-to-Function delivery. |
+| FR-05 Update inventory for orders | `order_processor._apply_order` validates all lines, conditionally decrements stock, and commits stock plus final status in a MongoDB transaction; Function integration tests cover success and rollback paths. |
+| FR-06 Handle repeated queue delivery safely | Atomic order-ID claim, terminal-state skip, active-lease retry, and stale-lease recovery; Function tests call the processor repeatedly. `event_id` is not the idempotency key. |
+| FR-07 Generate low-stock alerts | `needs_alert` uses a strict less-than comparison; alert upsert uses `(order_id, product_id)` and `$setOnInsert`; threshold and duplicate cases are tested. |
+| FR-08 View alerts | AlertRepository resolves current product names for recent persisted alerts and handles deleted products; API and frontend tests cover alert retrieval/display. |
+| FR-09 View dashboard | Dashboard route aggregates repository-backed counts, low-stock products, and recent orders/alerts; API and frontend tests cover dashboard behavior. |
+| FR-10 Report errors and processing outcomes | Routes return validation/not-found/conflict/queue-publication errors; worker stores permanent failure details and logs the order ID; API and Function tests cover these paths. |
+| NFR-01 Responsiveness | Target remains a measured p95/load-test requirement. The optional serial API latency test does not establish ten-user concurrency or dashboard performance. |
+| NFR-02 Responsive usability | Manual Chrome DevTools checks at 360 px and 1280 px are reported for main screens; these checks are not automated or part of CI. |
+| NFR-03 Data integrity | API/Function tests cover rejected mutations, transaction rollback, successful decrements, and duplicate processing. |
+| NFR-04 Reliability of asynchronous work | Processor tests cover lease/retry behavior; the deployed queue trigger and poison-message operations are not verified end to end. |
+| NFR-05 Security and configuration | Deployment configuration externalizes secrets and uses HTTPS; staff authentication/authorization remains unresolved. |
+| NFR-06 Testability | API, Function, and frontend suites test request validation, domain rules, persistence, and UI behavior without production credentials. |
+| NFR-07 Maintainability | Repository classes separate API persistence access; the Function processor is independently tested and uses MongoDB collections directly in its transaction. |
+| NFR-08 Browser support | Current Chrome/Edge/Firefox compatibility remains an acceptance target; no recorded cross-browser matrix is available. |
+| NFR-09 Observability | Worker logs include order IDs and failure context; runtime monitoring and poison-message review are not evidenced. |
 
-*These are planned verification artifacts. Results should be recorded when the corresponding implementation and tests exist; this requirements/design document does not claim those tests have already run.*
+This matrix describes current code and available verification evidence, not a claim that every target has passed. Processor tests do not substitute for a deployed Azure Queue/Function end-to-end test, and the non-functional targets remain partially or wholly unevaluated as noted.
 
 ## Scope traceability
 
@@ -170,12 +169,14 @@ The processor runs asynchronously after staff submits a valid order. If any requ
 
 # OMS Data Model
 **Project:** OMS — A Web-Based Inventory & Order Management System  
-**Status:** Initial MongoDB data model aligned with the requirements baseline
+**Status:** MongoDB data model checked against current API and Function code on 2026-12-01.
 
 ## 1. Scope and design principles
 The initial release supports one store and one inventory location. MongoDB stores products, orders, and low-stock alerts in separate collections. Orders embed their line items because those items are created and processed as one order; product and alert documents remain separate so inventory and alerts can be queried independently.
 
 The model uses MongoDB ObjectId values for document identifiers and references. API and queue payloads serialize these values as strings. Timestamps are UTC. The application owns validation and referential integrity; MongoDB does not enforce foreign keys.
+
+The API persists BSON ObjectIds and converts them to strings in JSON responses. Queue messages carry a string `order_id` and a generated `event_id`; the current Function reads and processes by `order_id` only. The event ID is not persisted in the order document and is not the idempotency key.
 
 No separate customer collection or customer personal data is defined: the requirements do not specify which customer details must be collected. Payment, product pricing, multiple stores, and supplier records are outside the initial scope.
 
@@ -222,7 +223,9 @@ One document represents a customer order and the asynchronous processing lifecyc
 | processed_at | Date | No | UTC time set only after successful inventory processing. |
 | failure | object | No | Terminal failure details: stable code, safe-to-display message, and UTC occurred_at. Do not store credentials or unnecessary customer data. |
 
-Each `product_id` references `products._id`. The API validates that quantities are positive whole numbers and rejects invalid orders before enqueueing them. Repeated product IDs in a request should be consolidated into a single line item before persistence so a product's stock is checked and updated once per order.
+Each `product_id` references `products._id`. The API validates that quantities are positive whole numbers and rejects invalid orders before enqueueing them. It consolidates repeated product IDs into one line item before persistence so a product is checked and updated once per order. The order record does not store customer identity or pricing.
+
+The API rejects deletion of an order while its status is pending or processing (HTTP 409); terminal orders can be deleted.
 
 **Example:**
 ```json
@@ -255,6 +258,8 @@ One document represents a low-stock alert created by a successfully processed or
 
 An alert is created for each distinct product in a successfully processed order whose resulting stock is strictly below its threshold. Persisting the resulting quantity and threshold preserves the context even if the product is later changed. A unique compound index on `order_id` and `product_id` prevents duplicate alerts for the same order/product pair.
 
+The alert API response also includes `product_name`, resolved from the current product document at read time. If that product has been deleted, the API returns `"(deleted product)"`; the product name is not stored in the alert document.
+
 **Example:**
 ```json
 {
@@ -272,13 +277,13 @@ An alert is created for each distinct product in a successfully processed order 
 *   `stock_alerts.product_id` ─────────► `products._id`
 *   `stock_alerts.order_id` ───────────► `orders._id`
 
-Deleting a product must not cascade-delete historical order items or alerts. Before deleting a product, the application should prevent deletion while it is referenced by an order that is not terminal, or apply an explicitly chosen historical-retention policy. Historical references may remain after product deletion; reads must handle a missing referenced product.
+Deleting a product does not cascade-delete historical order items or alerts. The current API returns HTTP 409 if any pending or processing order references the product; otherwise it deletes the product. Historical order and alert references may remain, and alert reads handle the missing product by returning `"(deleted product)"`.
 
 ## 4. Order processing and consistency
-1. Validate the complete order, including all referenced products, before enqueueing the order event. Persist the order as pending, then enqueue an event containing the order ID.
-2. A queue worker atomically claims an order by changing pending to processing. A duplicate delivery must not claim or process an order already processed or failed. A stale `processing_started_at` may be reclaimed after the configured worker lease expires.
-3. In one MongoDB transaction, verify every ordered product exists and has sufficient stock, decrement all product quantities, create the resulting low-stock alerts, and mark the order processed. If any product is missing or short of stock, make no inventory changes and mark the order failed with a useful failure code.
-4. If the worker fails transiently before commit, leave inventory and alerts unchanged and allow queue retry/reclaim. Because inventory, alerts, and the terminal order status commit together, duplicate queue delivery cannot apply the same order twice.
+1. The API consolidates repeated product IDs, validates product IDs and available stock, persists the order as pending, then publishes `order_id` and `event_id`. If queue publication raises, it marks the order failed and returns HTTP 503. Persist and publish are separate operations, so a process crash between them remains a reliability gap.
+2. The Function atomically claims an order by changing pending to processing and incrementing `processing_attempts`. A processing claim older than `PROCESSING_LEASE_MINUTES` (default five minutes) may be reclaimed. Terminal orders are skipped; a fresh claim held by another worker raises `OrderBusy` so the queue can retry.
+3. In one MongoDB transaction, the worker verifies every ordered product exists and has sufficient stock, conditionally decrements all quantities, upserts any below-threshold alerts, and marks the order processed. If a product is missing or stock is insufficient, the transaction rolls back and the worker records a failed status and failure details outside the transaction.
+4. Transient errors propagate to the queue runtime. If the transaction has not committed, inventory and alerts remain unchanged; the order stays processing until a retry can claim it after the lease expires. The order-ID claim and terminal-state check prevent a repeated message from applying stock changes twice.
 
 The transaction requirement means deployment must use a MongoDB topology that supports multi-document transactions (for example, a properly configured MongoDB Atlas replica set). If the selected development tier cannot support transactions, that limitation must be resolved before implementation claims all-or-nothing multi-product processing; silently decrementing products one at a time would violate FR-05 and NFR-03.
 
@@ -293,6 +298,8 @@ The transaction requirement means deployment must use a MongoDB topology that su
 | stock_alerts | `{ product_id: 1, created_at: -1 }` | Alert history for a product. |
 | stock_alerts | Unique `{ order_id: 1, product_id: 1 }` | Prevent duplicate alerts from a repeated order event. |
 
+`ensure_indexes` defines these application indexes in `api/app/db.py`; `python -m scripts.create_indexes` explicitly provisions them and is safe to rerun. FastAPI does not call `ensure_indexes` automatically at startup, so the release process must run the script against each target database. MongoDB's built-in unique `_id` indexes are created independently.
+
 ## 6. Requirement traceability
 
 | Data-model decision | Related requirements |
@@ -301,13 +308,15 @@ The transaction requirement means deployment must use a MongoDB topology that su
 | Order embeds validated product IDs and positive quantities | FR-03 |
 | Order lifecycle and persisted failure details | FR-04, FR-10 |
 | Transactional all-or-nothing stock changes | FR-05, NFR-03 |
-| Atomic order claim, terminal status, and unique alert key | FR-06, NFR-04 |
+| Order-ID claim, terminal-state check, configurable lease, and unique alert key | FR-06, NFR-04 |
 | Alert stores product, order, resulting quantity, and threshold | FR-07, FR-08 |
 | Query indexes for order and alert views | FR-09, NFR-01 |
 | No unnecessary customer PII and safe error detail | NFR-05, NFR-09 |
 
-## 7. Decisions to confirm during implementation
-*   Confirm the deployed MongoDB Atlas tier/topology supports the multi-document transactions required for atomic multi-product orders.
-*   Choose and document the processing lease duration and stale-order recovery policy.
-*   Decide whether a product may be deleted while referenced by historical orders or alerts.
-*   Decide whether low-stock notifications should be generated on every qualifying order or only when stock crosses from at/above threshold to below; this document follows the current FR-07 wording and creates an alert for each qualifying processed order.
+## 7. Implementation and release notes
+*   The worker lease is configurable through `PROCESSING_LEASE_MINUTES` and defaults to five minutes.
+*   The API's index script must be run against the target database; index creation is not part of FastAPI startup.
+*   Product deletion is blocked only while a pending or processing order references it. Historical order items and alerts are retained without cascade deletion.
+*   Each qualifying processed order can create its own alert for the product; the unique key prevents duplicates for the same order/product pair.
+*   Confirm the deployed MongoDB Atlas topology supports multi-document transactions before relying on all-or-nothing processing.
+*   Authentication and authorization were out of scope for this release.
